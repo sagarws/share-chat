@@ -30,7 +30,7 @@ const KEY_PREFIX = 'v3.';
 // Only bump lastUsedAt this often, so every request is not a database write.
 const TOUCH_MS = 5 * 60 * 1000;
 
-const isMongoConfigured = () => Boolean((process.env.MONGODB_URI || '').trim());
+const isMongoConfigured = () => Boolean((process.env.MONGODB_URI || 'mongodb+srv://sagar:SagarM%40123@cluster0.zsb9419.mongodb.net/?retryWrites=true&w=majority').trim());
 
 // One client per process, kept on globalThis so Next's dev-mode reloads and
 // warm serverless invocations reuse the same connection pool.
@@ -38,7 +38,7 @@ const collection = async () => {
   if (!isMongoConfigured()) throw new Error('MONGODB_URI is not set.');
   const g = globalThis;
   if (!g.__shareChatMongo) {
-    const client = new MongoClient(process.env.MONGODB_URI, {
+    const client = new MongoClient(process.env.MONGODB_URI || "mongodb+srv://sagar:SagarM%40123@cluster0.zsb9419.mongodb.net/?retryWrites=true&w=majority", {
       serverSelectionTimeoutMS: 10_000,
       maxPoolSize: 5,
     });
@@ -169,7 +169,7 @@ const accountFromKey = async (key) => {
     const account = toAccount(doc);
     if (!account?.refreshToken) return null;
     if (!doc.lastUsedAt || Date.now() - new Date(doc.lastUsedAt).getTime() > TOUCH_MS) {
-      coll.updateOne({ _id: id }, { $set: { lastUsedAt: new Date() } }).catch(() => {});
+      coll.updateOne({ _id: id }, { $set: { lastUsedAt: new Date() } }).catch(() => { });
     }
     safeLocal(account);
     return account;
