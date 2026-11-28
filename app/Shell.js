@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AUTH_KEY, isEditMode } from './auth';
 
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
+const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT || '';
+
 const NAV = [
   { href: '/files', label: 'File Share', icon: '📁' },
   { href: '/chat', label: 'Chat', icon: '💬' },
@@ -128,6 +131,13 @@ export default function Shell({ title, actions, aside, children }) {
               </button>
               {status && <span className="menu-status">{status}</span>}
             </form>
+          )}
+
+          {APP_VERSION && (
+            <div className="sidebar-version" title={APP_COMMIT ? `Build ${APP_COMMIT}` : undefined}>
+              v{APP_VERSION}
+              {APP_COMMIT && <span className="sidebar-commit"> · {APP_COMMIT}</span>}
+            </div>
           )}
         </nav>
 

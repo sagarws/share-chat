@@ -223,18 +223,23 @@ function createClient(refreshToken, { shared = false } = {}) {
   });
 
   /**
-   * Upload bytes to `folderId` using a resumable session, so the request body
-   * streams through instead of being buffered in memory. Returns the new Drive
-   * file id.
+   * Open a Drive resumable upload session for a file in `folderId` and return
+   * its session URL. Nothing is uploaded yet.
+   *
+   * The session URL is itself the credential for the upload, so it can be
+   * handed to the browser, which then PUTs the bytes straight to Google. That
+   * keeps file bytes off this server entirely (Vercel rejects request bodies
+   * over 4.5 MB). `origin` must be the browser's origin: Drive answers CORS
+   * requests on the session URL only for the origin given here.
    *
    * @param {object}  opts
    * @param {string}  opts.name
    * @param {string}  opts.mime
-   * @param {number}  opts.size          exact byte length of `body`
+   * @param {number}  [opts.size]        exact byte length, if known
    * @param {string}  opts.folderId      destination Drive folder
-   * @param {ReadableStream|Buffer} opts.body
+   * @param {string}  [opts.origin]      browser origin allowed to upload
    */
-  const uploadFile = async ({ name, mime, size, uploader, description, folderId, body }) => {
+  const createUploadSession = async ({ name, mime, size, uploader, description, folderId, origin }) => {
     if (!folderId) throw new Error('No destination folder selected.');
 
     const initRes = await fetch(`${UPLOAD_API}?uploadType=resumable&supportsAllDrives=true`, {
@@ -244,7 +249,8 @@ function createClient(refreshToken, { shared = false } = {}) {
         ...(await authHeaders()),
         'Content-Type': 'application/json; charset=UTF-8',
         'X-Upload-Content-Type': mime,
-        'X-Upload-Content-Length': String(size),
+        ...(size ? { 'X-Upload-Content-Length': String(size) } : {}),
+        ...(origin ? { Origin: origin } : {}),
       },
       body: JSON.stringify({
         name,
@@ -275,6 +281,17 @@ function createClient(refreshToken, { shared = false } = {}) {
 
     const session = initRes.headers.get('location');
     if (!session) throw new Error('Drive did not return an upload session URL.');
+    return session;
+  };
+
+  /**
+   * Upload bytes through this server (small files only on Vercel). Returns the
+   * new Drive file id.
+   *
+   * @param {ReadableStream|Buffer} opts.body
+   */
+  const uploadFile = async ({ name, mime, size, uploader, description, folderId, body }) => {
+    const session = await createUploadSession({ name, mime, size, uploader, description, folderId });
 
     const isStream = body && typeof body.getReader === 'function';
     const putRes = await fetch(session, {
@@ -601,6 +618,7 @@ function createClient(refreshToken, { shared = false } = {}) {
   };
 
   return {
+    createUploadSession,
     uploadFile,
     listDriveFiles,
     listSubfolders,

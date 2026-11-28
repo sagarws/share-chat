@@ -268,7 +268,6 @@ export default function FilesPage() {
     };
   }, [ready, logout]);
 
-  // XHR rather than fetch: it's the only way to get upload progress events.
   const startUpload = (file, options = {}) => {
     if (!file || upload) return;
 
@@ -297,60 +296,100 @@ export default function FilesPage() {
     setError('');
     setUpload({ name: file.name, size: file.size, percent: 0 });
 
-    const xhr = new XMLHttpRequest();
-    xhrRef.current = xhr;
-    xhr.open('POST', '/api/files');
-    for (const [k, v] of Object.entries(apiHeaders())) xhr.setRequestHeader(k, v);
-    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
-    xhr.setRequestHeader('X-File-Type', file.type || 'application/octet-stream');
-    if (folderId) xhr.setRequestHeader('X-Folder', encodeURIComponent(folderId));
     const note = (options.description ?? descDraft).trim();
-    if (note) xhr.setRequestHeader('X-Description', encodeURIComponent(note));
     // Name the uploader if they already joined the chat in this browser.
     const who = window.sessionStorage.getItem('chat-username') || '';
-    if (who) xhr.setRequestHeader('X-Uploader', encodeURIComponent(who));
+    const mime = file.type || 'application/octet-stream';
+    const target = folderId;
 
-    xhr.upload.onprogress = (e) => {
-      if (!e.lengthComputable) return;
-      setUpload((u) => (u ? { ...u, percent: Math.round((e.loaded / e.total) * 100) } : u));
-    };
-
-    xhr.onload = () => {
+    const finish = () => {
       xhrRef.current = null;
       setUpload(null);
-      let data = {};
+    };
+
+    // Two steps, so the file never passes through our server (Vercel rejects
+    // any request body over 4.5 MB): ask the server to open a Drive upload
+    // session, then PUT the bytes straight to Google.
+    (async () => {
+      let session;
       try {
-        data = JSON.parse(xhr.responseText);
+        const res = await fetch('/api/files/session', {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            name: file.name,
+            mime,
+            size: file.size,
+            folderId: target,
+            description: note,
+            uploader: who,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          finish();
+          return logout();
+        }
+        if (res.status === 409) {
+          finish();
+          return driveGone();
+        }
+        if (!res.ok || !data.ok || !data.uploadUrl) {
+          finish();
+          return setError(data.error || `Could not start the upload (${res.status}).`);
+        }
+        session = data;
       } catch {
-        /* fall through to the generic message below */
+        finish();
+        return setError('Upload failed — could not reach the server.');
       }
-      if (xhr.status === 401) return logout();
-      if (xhr.status === 409) return driveGone();
-      if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
-        // Show it straight away, then refetch: the row returned here has no
-        // thumbnail or share state, and Drive needs a moment to render a
-        // preview for a freshly uploaded image.
-        setFiles((prev) => [data.file, ...prev]);
-        setDescDraft('');
-        loadFiles(folderId);
-        setTimeout(() => loadFiles(folderId), 6000);
-      } else {
-        setError(data.error || `Upload failed (${xhr.status}).`);
-      }
-    };
 
-    xhr.onerror = () => {
-      xhrRef.current = null;
-      setUpload(null);
-      setError('Upload failed — could not reach the server.');
-    };
+      // XHR rather than fetch: it's the only way to get upload progress events.
+      // No auth headers: the session URL is itself the upload credential.
+      const xhr = new XMLHttpRequest();
+      xhrRef.current = xhr;
+      xhr.open('PUT', session.uploadUrl);
+      xhr.setRequestHeader('Content-Type', mime);
 
-    xhr.onabort = () => {
-      xhrRef.current = null;
-      setUpload(null);
-    };
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        setUpload((u) => (u ? { ...u, percent: Math.round((e.loaded / e.total) * 100) } : u));
+      };
 
-    xhr.send(file);
+      xhr.onload = () => {
+        finish();
+        let created = {};
+        try {
+          created = JSON.parse(xhr.responseText);
+        } catch {
+          /* fall through to the generic message below */
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && created.id) {
+          // Show it straight away, then refetch: the row built here has no
+          // thumbnail or share state, and Drive needs a moment to render a
+          // preview for a freshly uploaded image.
+          setFiles((prev) => [
+            { ...session.file, id: created.id, createdAt: Date.now() },
+            ...prev,
+          ]);
+          setDescDraft('');
+          loadFiles(target);
+          setTimeout(() => loadFiles(target), 6000);
+        } else {
+          const msg = created?.error?.message;
+          setError(msg ? `Upload failed: ${msg}` : `Upload failed (${xhr.status}).`);
+        }
+      };
+
+      xhr.onerror = () => {
+        finish();
+        setError('Upload failed — the connection to Google Drive was lost. Please try again.');
+      };
+
+      xhr.onabort = finish;
+
+      xhr.send(file);
+    })();
   };
 
   // Switching folders also stores the choice server-side, so it is the default

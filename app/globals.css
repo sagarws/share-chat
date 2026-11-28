@@ -1107,6 +1107,25 @@ button:disabled {
   display: none;
 }
 
+/* App version, pinned to the bottom of the sidebar. When the password form
+   is shown it already takes the auto margin, so this just follows it. */
+.sidebar-version {
+  margin-top: auto;
+  padding: 8px 11px 2px;
+  font-size: 11px;
+  color: #5f687c;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.sidebar-foot + .sidebar-version {
+  margin-top: 0;
+}
+
+.sidebar-commit {
+  color: #4a5266;
+}
+
 /* The page body inside the shell. Replaces the old full-height .screen. */
 .shell-main {
   flex: 1;
