@@ -51,7 +51,7 @@ export async function GET(req) {
       refreshToken: tokens.refreshToken,
       rootFolderId: folder.id,
     });
-    key = signAccountKey(account.id);
+    key = signAccountKey(account);
   } catch (err) {
     return backToDrive(req, err?.message || 'Could not connect Google Drive.');
   }

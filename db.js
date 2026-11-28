@@ -336,14 +336,91 @@ const setSelectedFolder = (id, accountId) => {
 
 // --- Connected Google accounts ----------------------------------------------
 //
-// A browser that connected a Drive holds an "account key":
-// "<account id>.<hex-hmac>". It is signed with the same secret as session
-// tokens, so it cannot be forged, and it stops working the moment the account
-// row is deleted (disconnect, or a wiped database).
+// A browser that connected a Drive holds an "account key". It is
+// self-contained: "v2.<base64url(iv | tag | AES-256-GCM ciphertext)>" of the
+// account itself (refresh token included), encrypted with a key derived from
+// AUTH_SECRET.
+//
+// It must not depend on SQLite. On Vercel every serverless instance has its
+// own throwaway /tmp/app.db, so a row written by the OAuth callback is missing
+// on the instance that serves the next request; on Render the database is
+// wiped on every redeploy. Any instance that shares AUTH_SECRET can read the
+// key. Revoking access (Disconnect) kills the refresh token inside it at
+// Google, so a stale key then fails with DRIVE_RECONNECT.
+//
+// Legacy keys, "<account id>.<hex-hmac>", still resolve through SQLite.
 
-const signAccountKey = (accountId) => {
+const KEY_PREFIX = 'v2.';
+
+const accountCipherKey = () =>
+  crypto.createHash('sha256').update(`acct-key:${getSecret()}`).digest();
+
+const signAccountKey = (account) => {
+  const payload = {
+    id: account.id,
+    sub: account.sub,
+    email: account.email || '',
+    name: account.name || '',
+    picture: account.picture || '',
+    rt: account.refreshToken,
+    root: account.rootFolderId || '',
+    at: account.createdAt || Date.now(),
+  };
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', accountCipherKey(), iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  return KEY_PREFIX + Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64url');
+};
+
+const signLegacyAccountKey = (accountId) => {
   const sig = crypto.createHmac('sha256', getSecret()).update(`acct:${accountId}`).digest('hex');
   return `${accountId}.${sig}`;
+};
+
+const decodeAccountKey = (key) => {
+  try {
+    const raw = Buffer.from(key.slice(KEY_PREFIX.length), 'base64url');
+    if (raw.length < 29) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', accountCipherKey(), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const json = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+    const p = JSON.parse(json);
+    if (!p?.id || !p?.sub || !p?.rt) return null;
+    return {
+      id: p.id,
+      sub: p.sub,
+      email: p.email,
+      name: p.name,
+      picture: p.picture,
+      refreshToken: p.rt,
+      rootFolderId: p.root,
+      createdAt: p.at,
+    };
+  } catch {
+    return null; // tampered, truncated, or signed with another AUTH_SECRET
+  }
+};
+
+// Make sure this instance's SQLite knows the account, so the per-account
+// folder list and selection (which still live in SQLite) work here too.
+const ensureLocalAccount = (account) => {
+  init();
+  const row = acct.get.get(account.id);
+  if (!row) {
+    acct.insert.run({
+      id: account.id,
+      sub: account.sub,
+      email: account.email,
+      name: account.name,
+      picture: account.picture,
+      refreshToken: account.refreshToken,
+      rootFolderId: account.rootFolderId,
+      now: account.createdAt || Date.now(),
+    });
+  }
+  if (account.rootFolderId && !acct.listFolders.all(account.id).some((f) => f.id === account.rootFolderId)) {
+    acct.addFolder.run(account.id, account.rootFolderId, 'Share Chat', account.createdAt || Date.now());
+  }
 };
 
 // OAuth `state`: "<payload>.<hex-hmac>", so the Google callback can trust
@@ -372,10 +449,23 @@ const verifyState = (state) => {
 /** The account behind an account key, or null if it is invalid or gone. */
 const accountFromKey = (key) => {
   if (typeof key !== 'string' || !key) return null;
+
+  if (key.startsWith(KEY_PREFIX)) {
+    const account = decodeAccountKey(key);
+    if (!account) return null;
+    try {
+      ensureLocalAccount(account);
+    } catch {
+      // A conflicting local row (e.g. same Google user under an older id) is
+      // not a reason to reject a valid key; folders just fall back to the root.
+    }
+    return account;
+  }
+
   const dot = key.lastIndexOf('.');
   if (dot <= 0) return null;
   const id = key.slice(0, dot);
-  if (!safeEqual(key, signAccountKey(id))) return null;
+  if (!safeEqual(key, signLegacyAccountKey(id))) return null;
   return getAccount(id);
 };
 
