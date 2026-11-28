@@ -37,6 +37,25 @@ export const getToken = () => readAuth()?.token || '';
 export const isEditMode = () =>
   typeof window !== 'undefined' && window.localStorage.getItem(EDIT_KEY) === 'true';
 
+// Dev mode: localStorage.devmode === 'true'. Only a dev-mode browser may use
+// the shared Drive (GOOGLE_REFRESH_TOKEN) without connecting its own; every
+// other browser must connect a Google Drive first.
+//
+// This is a UI gate, not a security boundary — anyone can set the flag.
+export const DEV_KEY = 'devmode';
+
+export const isDevMode = () => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(DEV_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+/** May this browser use File Share right now? */
+export const canUseFiles = () => isDevMode() || Boolean(getDriveAccount());
+
 // --- Connected Google Drive -------------------------------------------------
 //
 // A browser that connected its own Google Drive on the /drive page holds an

@@ -12,6 +12,7 @@ import {
   authQuery,
   clearDriveAccount,
   getDriveAccount,
+  canUseFiles,
 } from '../auth';
 import { fileFromPaste } from '../clipboard';
 import { addCaption, isImage } from '../imageCaption';
@@ -220,6 +221,11 @@ export default function FilesPage() {
         // storage disabled — they'll just land on the chat after signing in
       }
       router.replace('/');
+      return;
+    }
+    // Outside dev mode there is no shared Drive: connect your own first.
+    if (!canUseFiles()) {
+      router.replace('/drive');
       return;
     }
     setReady(true);

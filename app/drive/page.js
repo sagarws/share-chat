@@ -11,6 +11,7 @@ import {
   apiHeaders,
   getDriveAccount,
   clearDriveAccount,
+  isDevMode,
 } from '../auth';
 
 /**
@@ -29,6 +30,8 @@ export default function DrivePage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // Only dev-mode browsers may fall back to the shared Drive.
+  const [dev, setDev] = useState(false);
 
   const logout = useCallback(() => {
     clearAuth();
@@ -64,6 +67,7 @@ export default function DrivePage() {
       return;
     }
     setReady(true);
+    setDev(isDevMode());
 
     // Results of the Google round trip arrive as query parameters.
     const params = new URLSearchParams(window.location.search);
@@ -86,7 +90,9 @@ export default function DrivePage() {
     if (
       !window.confirm(
         'Disconnect your Google Drive?\n\nFiles you already uploaded stay in your Drive. ' +
-          'New uploads will go to the shared Drive.'
+          (isDevMode()
+            ? 'New uploads will go to the shared Drive.'
+            : 'You will need to connect a Drive again to use File Share.')
       )
     ) {
       return;
@@ -193,10 +199,18 @@ export default function DrivePage() {
               </div>
             )}
 
+            {dev && info.sharedConfigured && (
+              <div className="drive-actions">
+                <Link href="/files" className="button-link">
+                  Use the shared Drive (dev mode)
+                </Link>
+              </div>
+            )}
+
             <p className="dialog-note">
-              {info.sharedConfigured
-                ? 'Until you connect, uploads go to the shared Drive everyone uses.'
-                : 'Until you connect, there is nowhere to upload to.'}{' '}
+              {dev && info.sharedConfigured
+                ? 'Dev mode: until you connect, uploads go to the shared Drive.'
+                : 'Connect a Google Drive to use File Share.'}{' '}
               See our <Link href="/privacy">privacy policy</Link>.
             </p>
           </section>
