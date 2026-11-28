@@ -20,7 +20,7 @@ const contentDisposition = (name, inline) => {
 // still gated: the token is checked first, and the drive.file scope means the
 // app can only reach files it created in the first place.
 export async function GET(req, { params }) {
-  const ctx = resolveDrive(req, { query: true });
+  const ctx = await resolveDrive(req, { query: true });
   if (ctx.error) return ctx.error;
 
   try {
@@ -46,7 +46,7 @@ export async function GET(req, { params }) {
 
 // Edit the Drive description of an existing file.
 export async function PATCH(req, { params }) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   let body;
   try {
@@ -69,7 +69,7 @@ export async function PATCH(req, { params }) {
 }
 
 export async function DELETE(req, { params }) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   try {
     await ctx.drive.deleteFile(params.id);

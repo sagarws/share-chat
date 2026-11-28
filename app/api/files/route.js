@@ -22,7 +22,7 @@ const formatSize = (bytes) => {
 // clears it on every redeploy) costs nothing — the list rebuilds itself from
 // Drive on the next request.
 export async function GET(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   if (!ctx.configured) {
     return NextResponse.json({
@@ -54,7 +54,7 @@ export async function GET(req) {
 // metadata in headers, so the bytes stream straight through to Drive instead
 // of being buffered in memory.
 export async function POST(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   if (!ctx.configured) {
     return NextResponse.json(

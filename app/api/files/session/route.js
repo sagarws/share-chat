@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 // The session URL is the upload credential, scoped to this one file in this
 // one folder, and Google expires it after a week if it is unused.
 export async function POST(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   if (!ctx.configured) {
     return NextResponse.json(

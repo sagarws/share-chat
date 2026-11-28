@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 // link. Anyone signed in can do this, and the resulting URL works outside the
 // app's password gate — see the note in drive.js.
 export async function POST(req, { params }) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   try {
     const link = await ctx.drive.shareFile(params.id);

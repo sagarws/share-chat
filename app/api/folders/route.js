@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   return NextResponse.json({
     ok: true,
@@ -19,7 +19,7 @@ export async function GET(req) {
 // drive.file scope Drive will not confirm a folder this app did not create,
 // so a wrong id only shows up as a clear error on the first listing or upload.
 export async function POST(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
 
   let body;
@@ -60,7 +60,7 @@ export async function POST(req) {
 
 // Change the default destination folder, remembered for next time.
 export async function PUT(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   let body;
   try {

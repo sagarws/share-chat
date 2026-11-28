@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 // app-created, so they are visible to the drive.file scope and appear in the
 // tree — unlike a folder made by hand in the Drive web UI.
 export async function POST(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   if (!ctx.configured) {
     return NextResponse.json({ ok: false, error: 'Google Drive is not configured.' }, { status: 503 });

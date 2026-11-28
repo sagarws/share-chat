@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { verifyState, saveAccount, signAccountKey } from '../../db';
+import { verifyState } from '../../db';
+import { connectAccount } from '../../accounts';
 import { exchangeCode, fetchUserInfo, createClient } from '../../drive';
 import { appOrigin, redirectUri, STATE_COOKIE } from '../serverDrive';
 
@@ -49,15 +50,19 @@ export async function GET(req) {
     const user = await fetchUserInfo(tokens.accessToken);
     // Uploads land in a "Share Chat" folder in the user's own Drive.
     const folder = await createClient(tokens.refreshToken).ensureAppFolder();
-    const account = saveAccount({
+    // Saved to MongoDB (token encrypted) when MONGODB_URI is set; the browser
+    // only gets a key naming the account.
+    const connected = await connectAccount({
       ...user,
       refreshToken: tokens.refreshToken,
       rootFolderId: folder.id,
     });
-    key = signAccountKey(account);
+    const account = connected.account;
+    key = connected.key;
     // What the browser lists on the dev-mode Drives page.
     entry = {
       key,
+      id: account.id,
       email: account.email,
       name: account.name,
       picture: account.picture,

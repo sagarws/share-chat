@@ -108,6 +108,18 @@ export const updateDriveAccount = (key, info) => {
   saveDriveAccounts(getDriveAccounts().map((a) => (a.key === key ? { ...a, ...info, key } : a)));
 };
 
+/** Add (or refresh) a Drive in this browser's list, newest first. */
+export const addDriveAccount = (entry) => {
+  if (!entry?.key) return;
+  const rest = getDriveAccounts().filter(
+    (a) =>
+      a.key !== entry.key &&
+      !(entry.id && a.id === entry.id) &&
+      !(entry.email && a.email === entry.email)
+  );
+  saveDriveAccounts([entry, ...rest]);
+};
+
 /** Use this Drive from now on ('' = the shared Drive). */
 export const setActiveDrive = (key) => {
   if (typeof window === 'undefined') return;

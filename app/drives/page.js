@@ -12,26 +12,58 @@ import {
   getToken,
   getDriveAccount,
   getDriveAccounts,
+  addDriveAccount,
   setActiveDrive,
   removeDriveAccount,
   updateDriveAccount,
 } from '../auth';
 
+const PASSCODE_KEY = 'dev-passcode';
+
+const readPasscode = () => {
+  try {
+    return window.localStorage.getItem(PASSCODE_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
+const when = (ts) => {
+  if (!ts) return '';
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.round(diff / 60_000)} min ago`;
+  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)} h ago`;
+  return new Date(ts).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
 /**
  * Dev mode only (localStorage.devmode === 'true').
  *
- * Every Google Drive connected in this browser, plus the shared Drive, each
- * with a toggle. Exactly one is in use at a time: turning one on turns the
- * others off, and File Share uploads to that one.
+ * Every Google Drive connected to the app (from MongoDB, behind the server's
+ * DEV_PASSCODE), plus the shared Drive, each with a toggle. Exactly one is in
+ * use at a time: File Share uploads to the one switched on.
+ *
+ * Without MongoDB or a passcode it falls back to the Drives connected in this
+ * browser.
  */
 export default function DrivesPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [accounts, setAccounts] = useState([]);
-  const [active, setActive] = useState('');
-  const [shared, setShared] = useState(false); // shared Drive configured on the server
+  const [local, setLocal] = useState([]); // Drives connected in this browser
+  const [all, setAll] = useState(null); // everyone's, from MongoDB; null = unavailable
+  const [listState, setListState] = useState('loading'); // loading|ok|passcode|off
+  const [listMsg, setListMsg] = useState('');
+  const [passcode, setPasscode] = useState('');
+  const [activeKey, setActiveKey] = useState('');
+  const [activeId, setActiveId] = useState('');
+  const [shared, setShared] = useState(false);
   const [canConnect, setCanConnect] = useState(true);
-  const [status, setStatus] = useState({}); // key -> 'ok' | 'expired'
+  const [status, setStatus] = useState({}); // key -> 'expired'
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
@@ -41,13 +73,13 @@ export default function DrivesPage() {
     router.replace('/');
   }, [router]);
 
-  const refresh = useCallback(() => {
-    setAccounts(getDriveAccounts());
-    setActive(getDriveAccount());
+  const refreshLocal = useCallback(() => {
+    setLocal(getDriveAccounts());
+    setActiveKey(getDriveAccount());
   }, []);
 
-  // Ask the server about one stored Drive: confirms it still works and fills
-  // in the name/email for entries stored before the list existed.
+  // Ask the server about one Drive key ('' = shared): whether it still works,
+  // its account id (to mark it "in use"), and missing profile details.
   const check = useCallback(
     async (key) => {
       const headers = { Authorization: `Bearer ${getToken()}` };
@@ -68,16 +100,49 @@ export default function DrivesPage() {
           return;
         }
         if (data.ok && data.account) {
-          const { email, name, picture, folderId } = data.account;
-          updateDriveAccount(key, { email, name, picture, folderId });
-          setStatus((s) => ({ ...s, [key]: 'ok' }));
-          refresh();
+          const { id, email, name, picture, folderId } = data.account;
+          updateDriveAccount(key, { id, email, name, picture, folderId });
+          if (key === getDriveAccount()) setActiveId(id || '');
+          refreshLocal();
         }
       } catch {
         // offline — leave the row as it is
       }
     },
-    [logout, refresh]
+    [logout, refreshLocal]
+  );
+
+  const loadAll = useCallback(
+    async (code = readPasscode()) => {
+      setListState('loading');
+      try {
+        const res = await fetch('/api/google/accounts', {
+          headers: { Authorization: `Bearer ${getToken()}`, 'X-Dev-Passcode': code },
+          cache: 'no-store',
+        });
+        if (res.status === 401) return logout();
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          setAll(data.accounts || []);
+          setListState('ok');
+          setListMsg('');
+          return;
+        }
+        setAll(null);
+        if (data.code === 'passcode') {
+          setListState('passcode');
+          setListMsg(code ? 'Wrong passcode.' : '');
+        } else {
+          setListState('off');
+          setListMsg(data.error || 'The list of connected Drives is not available.');
+        }
+      } catch {
+        setAll(null);
+        setListState('off');
+        setListMsg('Could not reach the server.');
+      }
+    },
+    [logout]
   );
 
   useEffect(() => {
@@ -101,16 +166,46 @@ export default function DrivesPage() {
     if (params.get('connected')) setNotice('Google Drive connected and switched on.');
     if (params.toString()) window.history.replaceState({}, '', '/drives');
 
-    refresh();
+    refreshLocal();
     check('');
     for (const a of getDriveAccounts()) check(a.key);
-  }, [router, refresh, check]);
+    loadAll();
+  }, [router, refreshLocal, check, loadAll]);
 
-  const use = (key) => {
-    setActiveDrive(key);
+  const use = (row) => {
     setError('');
     setNotice('');
-    refresh();
+    if (!row || row.shared) {
+      setActiveDrive('');
+      setActiveId('');
+    } else {
+      // Remember it in this browser too, so File Share and the Google Drive
+      // page know about it.
+      addDriveAccount({
+        key: row.key,
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        picture: row.picture,
+        folderId: row.folderId,
+      });
+      setActiveDrive(row.key);
+      setActiveId(row.id || '');
+    }
+    refreshLocal();
+  };
+
+  const submitPasscode = (e) => {
+    e.preventDefault();
+    const code = passcode.trim();
+    if (!code) return;
+    try {
+      window.localStorage.setItem(PASSCODE_KEY, code);
+    } catch {
+      // storage disabled — works for this visit only
+    }
+    setPasscode('');
+    loadAll(code);
   };
 
   const connect = () => {
@@ -120,31 +215,38 @@ export default function DrivesPage() {
       `/api/google/connect?token=${encodeURIComponent(getToken())}&return=%2Fdrives`;
   };
 
-  const remove = async (a) => {
-    const label = a.email || 'this Google Drive';
+  const remove = async (row) => {
+    const label = row.email || 'this Google Drive';
     if (
       !window.confirm(
         `Disconnect ${label}?\n\nFiles already uploaded stay in that Drive. ` +
-          'The app loses access to it.'
+          'The app loses access to it, for every browser that uses it.'
       )
     ) {
       return;
     }
-    setBusy(a.key);
+    setBusy(row.key);
     setError('');
     setNotice('');
     try {
       const res = await fetch('/api/google/account', {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${getToken()}`, 'X-Drive-Account': a.key },
+        headers: { Authorization: `Bearer ${getToken()}`, 'X-Drive-Account': row.key },
       });
       if (res.status === 401) return logout();
       const data = await res.json().catch(() => ({}));
       // 409: the connection was already gone — forgetting it is still right.
       if (!res.ok && res.status !== 409) throw new Error(data.error || 'Could not disconnect.');
-      removeDriveAccount(a.key);
+      removeDriveAccount(row.key);
+      for (const a of getDriveAccounts()) {
+        if ((row.id && a.id === row.id) || (row.email && a.email === row.email)) {
+          removeDriveAccount(a.key);
+        }
+      }
+      if (row.id && row.id === activeId) setActiveId('');
       setNotice(`${label} disconnected.`);
-      refresh();
+      refreshLocal();
+      if (all) loadAll();
     } catch (err) {
       setError(err?.message || 'Could not disconnect.');
     } finally {
@@ -154,18 +256,33 @@ export default function DrivesPage() {
 
   if (!ready) return null;
 
+  // Everyone's Drives when the server list is available, plus any Drive in
+  // this browser it does not know (e.g. connected before MongoDB).
+  let accountRows;
+  if (all) {
+    const known = new Set(all.map((a) => a.email));
+    accountRows = [
+      ...all,
+      ...local.filter((a) => !a.email || !known.has(a.email)),
+    ];
+  } else {
+    accountRows = local;
+  }
+  const isOn = (r) =>
+    r.shared ? !activeKey : r.key === activeKey || Boolean(r.id && r.id === activeId);
+
   const rows = [
     ...(shared ? [{ key: '', shared: true }] : []),
-    ...accounts.map((a) => ({ ...a, shared: false })),
+    ...accountRows.map((a) => ({ ...a, shared: false })),
   ];
-  const nothingOn = !rows.some((r) => r.key === active);
+  const nothingOn = rows.length > 0 && !rows.some(isOn);
 
   return (
     <Shell
       title="Drives"
       actions={
         <span className="muted">
-          {accounts.length} connected{shared ? ' + shared' : ''}
+          {accountRows.length} connected{shared ? ' + shared' : ''}
         </span>
       }
     >
@@ -177,7 +294,10 @@ export default function DrivesPage() {
           <div>
             <h2 className="drive-heading">Google Drives</h2>
             <p className="muted drives-sub">
-              One Drive is used at a time. File Share uploads to the one switched on.
+              {all
+                ? 'Everyone who connected a Google Drive to this app. '
+                : 'Drives connected in this browser. '}
+              One is used at a time — File Share uploads to the one switched on.
             </p>
           </div>
           <div className="drive-actions">
@@ -197,21 +317,56 @@ export default function DrivesPage() {
           </div>
         </div>
 
-        {nothingOn && rows.length > 0 && (
+        {listState === 'passcode' && (
+          <form className="drive-card passcode-form" onSubmit={submitPasscode}>
+            <label htmlFor="dev-passcode" className="drive-text">
+              Enter the dev passcode to see every connected Drive.
+            </label>
+            <div className="passcode-row">
+              <input
+                id="dev-passcode"
+                type="password"
+                autoComplete="off"
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="Dev passcode"
+              />
+              <button type="submit" disabled={!passcode.trim()}>
+                Unlock
+              </button>
+            </div>
+            {listMsg && <span className="passcode-error">{listMsg}</span>}
+          </form>
+        )}
+        {listState === 'off' && listMsg && (
+          <div className="files-notice">
+            Showing this browser’s Drives only. {listMsg}
+          </div>
+        )}
+
+        {nothingOn && (
           <div className="files-notice">No Drive is switched on. Turn one on to use File Share.</div>
         )}
 
         {rows.length === 0 ? (
           <section className="drive-card">
-            <p className="drive-text">No Google Drive is connected in this browser yet.</p>
+            <p className="drive-text">No Google Drive is connected yet.</p>
           </section>
         ) : (
           <ul className="drives-list">
             {rows.map((r) => {
-              const on = r.key === active;
+              const on = isOn(r);
               const expired = status[r.key] === 'expired';
               const title = r.shared ? 'Shared Drive' : r.name || r.email || 'Google Drive';
               const sub = r.shared ? 'The Drive everyone shares (server account)' : r.email || '';
+              const meta = r.shared
+                ? ''
+                : [
+                    r.createdAt && `Connected ${when(r.createdAt)}`,
+                    r.lastUsedAt && `last used ${when(r.lastUsedAt)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
               return (
                 <li key={r.key || 'shared'} className={`drives-row${on ? ' on' : ''}`}>
                   <div className="drives-row-top">
@@ -238,6 +393,7 @@ export default function DrivesPage() {
                         {expired && <span className="drive-status bad">Expired</span>}
                       </div>
                       {sub && <div className="muted">{sub}</div>}
+                      {meta && <div className="muted drives-meta">{meta}</div>}
                     </div>
 
                     <button
@@ -248,10 +404,10 @@ export default function DrivesPage() {
                       className={`switch${on ? ' on' : ''}`}
                       disabled={expired}
                       onClick={() => {
-                        // Exactly one Drive is on: switching the current one
+                        // Exactly one Drive is on: switching a connected Drive
                         // off falls back to the shared Drive.
-                        if (on) use(r.shared ? active : '');
-                        else use(r.key);
+                        if (on && r.shared) return;
+                        use(on ? null : r);
                       }}
                     >
                       <span className="switch-knob" />

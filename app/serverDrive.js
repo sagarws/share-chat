@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { verifyToken, accountFromKey } from '../db';
+import { verifyToken } from '../db';
+import { accountFromKey } from '../accounts';
 import { isConfigured, createClient, sharedClient } from '../drive';
 
 // Server-only helper shared by every Drive-backed route: checks the session and
@@ -37,9 +38,9 @@ const reconnect = (error) =>
  * @param {Request} req
  * @param {object}  [opts]
  * @param {boolean} [opts.query]  also accept ?token= and ?account= (downloads, thumbnails)
- * @returns {{ error: Response } | { accountId: string, account: object|null, drive: object, configured: boolean }}
+ * @returns {Promise<{ error: Response } | { accountId: string, account: object|null, drive: object, configured: boolean }>}
  */
-export function resolveDrive(req, { query = false } = {}) {
+export async function resolveDrive(req, { query = false } = {}) {
   const params = query ? new URL(req.url).searchParams : null;
 
   const token = readBearer(req) || params?.get('token') || '';
@@ -47,7 +48,19 @@ export function resolveDrive(req, { query = false } = {}) {
 
   const key = req.headers.get('x-drive-account') || params?.get('account') || '';
   if (key) {
-    const account = accountFromKey(key);
+    let account;
+    try {
+      account = await accountFromKey(key);
+    } catch (err) {
+      // MongoDB unreachable: a server problem, not a dead connection — don't
+      // make the browser throw its key away.
+      return {
+        error: NextResponse.json(
+          { ok: false, error: `Could not load your Google Drive connection: ${err?.message || err}` },
+          { status: 503 }
+        ),
+      };
+    }
     if (!account) return { error: reconnect() };
     return {
       accountId: account.id,

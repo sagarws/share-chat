@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 // <img src> cannot set an Authorization header, so the token comes as ?token=
 // (and the Drive account key as ?account=) exactly like the download route.
 export async function GET(req, { params }) {
-  const ctx = resolveDrive(req, { query: true });
+  const ctx = await resolveDrive(req, { query: true });
   if (ctx.error) return ctx.error;
   try {
     const size = Number(new URL(req.url).searchParams.get('s')) || 400;

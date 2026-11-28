@@ -13,7 +13,7 @@ const caches = new Map();
 const TTL_MS = 20_000;
 
 export async function GET(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
 
   const roots = listFolders(ctx.accountId);

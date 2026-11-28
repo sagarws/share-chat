@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 // Storage used and available in the Drive this request works on: the
 // connected account named by X-Drive-Account, or the shared Drive.
 export async function GET(req) {
-  const ctx = resolveDrive(req);
+  const ctx = await resolveDrive(req);
   if (ctx.error) return ctx.error;
   if (!ctx.configured) {
     return NextResponse.json({ ok: false, error: 'Google Drive is not configured.' }, { status: 503 });

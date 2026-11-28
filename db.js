@@ -98,6 +98,10 @@ function init() {
     );
   `);
 
+  // Older versions stored Google refresh tokens here in plain text. They now
+  // live encrypted in MongoDB or in the browser's key; scrub any leftovers.
+  handle.exec("UPDATE google_accounts SET refresh_token = '' WHERE refresh_token != ''");
+
   cleanup = {
     insert: handle.prepare(
       'INSERT INTO installer_cleanups (company_name, deleted_count, created_at) VALUES (?, ?, ?)'
@@ -407,14 +411,19 @@ const ensureLocalAccount = (account) => {
   init();
   const row = acct.get.get(account.id);
   if (!row) {
+    // The same Google user under an older local id (e.g. from before MongoDB)
+    // would violate the unique `sub`; the newer id wins.
+    const stale = acct.bySub.get(account.sub);
+    if (stale && stale.id !== account.id) acct.remove.run(stale.id);
     acct.insert.run({
       id: account.id,
       sub: account.sub,
-      email: account.email,
-      name: account.name,
-      picture: account.picture,
-      refreshToken: account.refreshToken,
-      rootFolderId: account.rootFolderId,
+      email: account.email || '',
+      name: account.name || '',
+      picture: account.picture || '',
+      // Never stored here: the token lives in MongoDB or in the browser key.
+      refreshToken: '',
+      rootFolderId: account.rootFolderId || '',
       now: account.createdAt || Date.now(),
     });
   }
@@ -466,7 +475,8 @@ const accountFromKey = (key) => {
   if (dot <= 0) return null;
   const id = key.slice(0, dot);
   if (!safeEqual(key, signLegacyAccountKey(id))) return null;
-  return getAccount(id);
+  const legacy = getAccount(id);
+  return legacy?.refreshToken ? legacy : null;
 };
 
 const toAccount = (row) =>
@@ -500,7 +510,8 @@ const saveAccount = ({ sub, email, name, picture, refreshToken, rootFolderId }) 
     email: email || '',
     name: name || '',
     picture: picture || '',
-    refreshToken,
+    // Never stored in plain text: the browser key carries it, encrypted.
+    refreshToken: '',
     rootFolderId: rootFolderId || '',
     now: Date.now(),
   };
@@ -567,6 +578,7 @@ module.exports = {
   verifyToken,
   signAccountKey,
   accountFromKey,
+  ensureLocalAccount,
   signState,
   verifyState,
   getAccount,
