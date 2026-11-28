@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { AUTH_KEY, isEditMode } from './auth';
+import { AUTH_KEY, isEditMode, isDevMode } from './auth';
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
 const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT || '';
@@ -12,6 +12,8 @@ const NAV = [
   { href: '/files', label: 'File Share', icon: '📁' },
   { href: '/chat', label: 'Chat', icon: '💬' },
   { href: '/drive', label: 'Google Drive', icon: '☁️' },
+  // Only when localStorage.devmode is 'true'.
+  { href: '/drives', label: 'Drives', icon: '🗂️', dev: true },
 ];
 
 /**
@@ -30,13 +32,17 @@ const NAV = [
 export default function Shell({ title, actions, aside, children }) {
   const pathname = usePathname();
   const [edit, setEdit] = useState(false);
+  const [dev, setDev] = useState(false);
   const [open, setOpen] = useState(false);
   const [newPwd, setNewPwd] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   // localStorage is unavailable during SSR, so this can only run after mount.
-  useEffect(() => setEdit(isEditMode()), []);
+  useEffect(() => {
+    setEdit(isEditMode());
+    setDev(isDevMode());
+  }, []);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setOpen(false), [pathname]);
@@ -95,7 +101,7 @@ export default function Shell({ title, actions, aside, children }) {
 
         <nav className={`sidebar${open ? ' open' : ''}`} aria-label="Sections">
           <ul className="nav-list">
-            {NAV.map((item) => {
+            {NAV.filter((item) => !item.dev || dev).map((item) => {
               const active = pathname === item.href;
               return (
                 <li key={item.href}>

@@ -12,8 +12,8 @@ export const dynamic = 'force-dynamic';
 
 const STATE_MAX_AGE_MS = 10 * 60 * 1000;
 
-const backToDrive = (req, error) => {
-  const url = new URL('/drive', appOrigin(req));
+const backToDrive = (req, error, path = '/drive') => {
+  const url = new URL(path, appOrigin(req));
   if (error) url.searchParams.set('error', error);
   const res = NextResponse.redirect(url);
   res.cookies.delete(STATE_COOKIE);
@@ -37,10 +37,13 @@ export async function GET(req) {
     return backToDrive(req, 'That sign-in link expired. Please try connecting again.');
   }
 
+  const returnTo = state.r === '/drives' ? '/drives' : '/drive';
+
   const code = url.searchParams.get('code');
-  if (!code) return backToDrive(req, 'Google did not return a sign-in code.');
+  if (!code) return backToDrive(req, 'Google did not return a sign-in code.', returnTo);
 
   let key;
+  let entry;
   try {
     const tokens = await exchangeCode({ code, redirectUri: redirectUri(req) });
     const user = await fetchUserInfo(tokens.accessToken);
@@ -52,18 +55,38 @@ export async function GET(req) {
       rootFolderId: folder.id,
     });
     key = signAccountKey(account);
+    // What the browser lists on the dev-mode Drives page.
+    entry = {
+      key,
+      email: account.email,
+      name: account.name,
+      picture: account.picture,
+      folderId: account.rootFolderId,
+    };
   } catch (err) {
-    return backToDrive(req, err?.message || 'Could not connect Google Drive.');
+    return backToDrive(req, err?.message || 'Could not connect Google Drive.', returnTo);
   }
 
   // The account key belongs in this browser's localStorage, next to the
   // session token, so hand it over with a tiny page that stores it and moves
   // on. It never appears in a URL or the browser history.
+  //
+  // 'drive-account' is the Drive in use; 'drive-accounts' lists every Drive
+  // connected in this browser (one per Google account), newest first.
   const html = `<!doctype html><meta charset="utf-8"><title>Connecting…</title>
 <body style="font:16px system-ui;padding:3rem">Connecting your Google Drive…
 <script>
-try { localStorage.setItem('drive-account', ${JSON.stringify(key)}); } catch (e) {}
-location.replace('/drive?connected=1');
+try {
+  var e = ${JSON.stringify(entry).replace(/</g, '\\u003c')};
+  var list = [];
+  try { list = JSON.parse(localStorage.getItem('drive-accounts') || '[]'); } catch (x) {}
+  if (!Array.isArray(list)) list = [];
+  list = list.filter(function (a) { return a && a.key && a.email !== e.email; });
+  list.unshift(e);
+  localStorage.setItem('drive-accounts', JSON.stringify(list));
+  localStorage.setItem('drive-account', e.key);
+} catch (x) {}
+location.replace(${JSON.stringify(returnTo + '?connected=1')});
 </script>`;
   const res = new NextResponse(html, {
     headers: {

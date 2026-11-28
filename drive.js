@@ -20,6 +20,7 @@
 // folder listing taken moments after a folder was created stays cached and
 // empty, and no later request ever sees the new folder.
 const NO_CACHE = { cache: 'no-store' };
+const ABOUT_API = 'https://www.googleapis.com/drive/v3/about';
 
 const FILES_API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -131,9 +132,10 @@ const buildAuthUrl = ({ redirectUri, state }) =>
     response_type: 'code',
     scope: USER_SCOPES,
     // offline + consent are what make Google hand back a refresh_token, even
-    // for a user who connected before.
+    // for a user who connected before. select_account lets a browser connect
+    // a second Google account instead of silently reusing the signed-in one.
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: 'select_account consent',
     include_granted_scopes: 'true',
     state,
   })}`;
@@ -617,7 +619,29 @@ function createClient(refreshToken, { shared = false } = {}) {
     return createFolder(APP_FOLDER_NAME, '');
   };
 
+  /**
+   * Storage quota of the whole Google account, in bytes. `limit` is null for
+   * an account with unlimited storage.
+   */
+  const getQuota = async () => {
+    const res = await fetch(`${ABOUT_API}?fields=storageQuota`, {
+      ...NO_CACHE,
+      headers: await authHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Could not read Drive storage (${res.status}).`);
+    const q = data.storageQuota || {};
+    const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+    return {
+      limit: num(q.limit),
+      usage: num(q.usage) ?? 0,
+      usageInDrive: num(q.usageInDrive) ?? 0,
+      usageInDriveTrash: num(q.usageInDriveTrash) ?? 0,
+    };
+  };
+
   return {
+    getQuota,
     createUploadSession,
     uploadFile,
     listDriveFiles,

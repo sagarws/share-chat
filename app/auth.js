@@ -73,13 +73,64 @@ export const getDriveAccount = () => {
   }
 };
 
-export const clearDriveAccount = () => {
+// Every Drive connected in this browser, newest first:
+// [{ key, email, name, picture, folderId }]. Written by /oauth2callback; the
+// dev-mode Drives page switches between them. Only one is in use at a time:
+// the one whose key is in DRIVE_KEY ('' = the shared Drive).
+export const DRIVES_KEY = 'drive-accounts';
+
+export const getDriveAccounts = () => {
+  if (typeof window === 'undefined') return [];
+  let list = [];
+  try {
+    list = JSON.parse(window.localStorage.getItem(DRIVES_KEY) || '[]');
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list)) list = [];
+  list = list.filter((a) => a && typeof a.key === 'string' && a.key);
+  // A Drive connected before the list existed is only in DRIVE_KEY.
+  const active = getDriveAccount();
+  if (active && !list.some((a) => a.key === active)) list.unshift({ key: active });
+  return list;
+};
+
+const saveDriveAccounts = (list) => {
+  try {
+    window.localStorage.setItem(DRIVES_KEY, JSON.stringify(list));
+  } catch {
+    // storage disabled — nothing to persist
+  }
+};
+
+/** Fill in profile details for a stored Drive (e.g. one migrated without them). */
+export const updateDriveAccount = (key, info) => {
+  saveDriveAccounts(getDriveAccounts().map((a) => (a.key === key ? { ...a, ...info, key } : a)));
+};
+
+/** Use this Drive from now on ('' = the shared Drive). */
+export const setActiveDrive = (key) => {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(DRIVE_KEY);
+    if (key) window.localStorage.setItem(DRIVE_KEY, key);
+    else window.localStorage.removeItem(DRIVE_KEY);
   } catch {
-    // storage disabled — nothing stored to clear
+    // storage disabled
   }
+};
+
+/** Forget one Drive. If it was in use, nothing is in use afterwards. */
+export const removeDriveAccount = (key) => {
+  if (typeof window === 'undefined') return;
+  saveDriveAccounts(getDriveAccounts().filter((a) => a.key !== key));
+  if (getDriveAccount() === key) setActiveDrive('');
+};
+
+/** Forget the Drive in use (its connection is gone). */
+export const clearDriveAccount = () => {
+  const key = getDriveAccount();
+  if (key) removeDriveAccount(key);
+  else setActiveDrive('');
 };
 
 /** Headers for an authenticated API call: session token plus Drive account. */

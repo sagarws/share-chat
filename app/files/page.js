@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Shell from '../Shell';
+import StorageBar from '../StorageBar';
 import FolderTree from '../FolderTree';
 import Link from 'next/link';
 import {
@@ -93,6 +94,10 @@ export default function FilesPage() {
   const [view, setView] = useState('list');
   // Whether this browser uploads to its own connected Drive or the shared one.
   const [ownDrive, setOwnDrive] = useState(false);
+  // The account key of the Drive in use ('' = shared), and a counter that
+  // refetches its storage bar after uploads and deletes.
+  const [driveKey, setDriveKey] = useState('');
+  const [storageTick, setStorageTick] = useState(0);
 
   const inputRef = useRef(null);
   const xhrRef = useRef(null);
@@ -230,6 +235,7 @@ export default function FilesPage() {
     }
     setReady(true);
     setOwnDrive(Boolean(getDriveAccount()));
+    setDriveKey(getDriveAccount());
     try {
       const saved = window.localStorage.getItem('files-view');
       if (saved === 'grid' || saved === 'list') setView(saved);
@@ -379,6 +385,7 @@ export default function FilesPage() {
             ...prev,
           ]);
           setDescDraft('');
+          setStorageTick((n) => n + 1);
           loadFiles(target);
           setTimeout(() => loadFiles(target), 6000);
         } else {
@@ -640,6 +647,7 @@ export default function FilesPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || 'Delete failed.');
       setFiles((prev) => prev.filter((f) => f.id !== row.id));
+      setStorageTick((n) => n + 1);
       setError('');
     } catch (err) {
       setError(err?.message || 'Delete failed.');
@@ -842,6 +850,8 @@ export default function FilesPage() {
               <Link href="/drive">Connect your Google Drive</Link> to start uploading.
             </div>
           )}
+
+          {configured && <StorageBar account={driveKey} refresh={storageTick} />}
 
           <input
             className="desc-field"

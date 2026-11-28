@@ -24,7 +24,9 @@ export async function GET(req) {
   // The nonce lives both in the signed state and in a short-lived cookie, so a
   // callback is only accepted in the browser that started it.
   const nonce = crypto.randomBytes(16).toString('hex');
-  const state = signState({ n: nonce, t: Date.now() });
+  // Where to land afterwards: the /drive page, or the dev-mode /drives list.
+  const back = url.searchParams.get('return') === '/drives' ? '/drives' : '/drive';
+  const state = signState({ n: nonce, t: Date.now(), r: back });
 
   const res = NextResponse.redirect(buildAuthUrl({ redirectUri: redirectUri(req), state }));
   res.cookies.set(STATE_COOKIE, nonce, {
