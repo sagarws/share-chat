@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AUTH_KEY, isEditMode, isDevMode } from './auth';
+import DriveSync from './DriveSync';
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
 const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT || '';
@@ -74,6 +75,7 @@ export default function Shell({ title, actions, aside, children }) {
 
   return (
     <div className="shell">
+      <DriveSync />
       <header className="shell-header">
         <button
           type="button"

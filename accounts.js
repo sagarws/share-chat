@@ -176,12 +176,52 @@ const accountFromKey = async (key) => {
   }
 
   // v2 / legacy keys from before MongoDB. Copy them into MongoDB so the
-  // connection shows up on the Drives page; the browser keeps its old key.
+  // connection shows up on the Drives page. Awaited: on Vercel, work left
+  // running after the response is sent may never finish.
   const account = db.accountFromKey(key);
   if (account?.refreshToken && isMongoConfigured()) {
-    upsertAccount(account).catch(() => {});
+    try {
+      const saved = await upsertAccount(account);
+      safeLocal(saved);
+      return saved;
+    } catch {
+      // MongoDB unreachable — the old key still works on its own
+    }
   }
   return account;
+};
+
+/**
+ * Launch-time sync of the Drive keys a browser holds.
+ *
+ * Browsers that connected before MongoDB hold "v2" keys that carry the token
+ * themselves, and the database has never seen them. Each one is written to
+ * MongoDB and swapped for a "v3" key, so the token leaves the browser and the
+ * person shows up on the Drives page.
+ *
+ * @param {string[]} keys
+ * @returns {Promise<Array<{ key: string, status: 'ok'|'migrated'|'invalid', newKey?: string }>>}
+ */
+const syncKeys = async (keys) => {
+  const out = [];
+  for (const key of keys) {
+    if (key.startsWith(KEY_PREFIX)) {
+      const account = await accountFromKey(key).catch(() => undefined);
+      // undefined = database error: report nothing, so the browser retries
+      if (account === undefined) continue;
+      out.push({ key, status: account ? 'ok' : 'invalid' });
+      continue;
+    }
+    const legacy = db.accountFromKey(key);
+    if (!legacy?.refreshToken) {
+      out.push({ key, status: 'invalid' });
+      continue;
+    }
+    const saved = await upsertAccount(legacy);
+    safeLocal(saved);
+    out.push({ key, status: 'migrated', newKey: keyForId(saved.id), id: saved.id });
+  }
+  return out;
 };
 
 /** Forget an account (after its token was revoked at Google). */
@@ -232,4 +272,5 @@ module.exports = {
   accountFromKey,
   removeAccount,
   listAccounts,
+  syncKeys,
 };

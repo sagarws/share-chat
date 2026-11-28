@@ -120,6 +120,16 @@ export const addDriveAccount = (entry) => {
   saveDriveAccounts([entry, ...rest]);
 };
 
+/** Swap a stored key for a new one (same Drive), keeping it in use if it was. */
+export const replaceDriveKey = (oldKey, newKey, extra = {}) => {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  const wasActive = getDriveAccount() === oldKey;
+  saveDriveAccounts(
+    getDriveAccounts().map((a) => (a.key === oldKey ? { ...a, ...extra, key: newKey } : a))
+  );
+  if (wasActive) setActiveDrive(newKey);
+};
+
 /** Use this Drive from now on ('' = the shared Drive). */
 export const setActiveDrive = (key) => {
   if (typeof window === 'undefined') return;
