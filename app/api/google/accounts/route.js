@@ -10,10 +10,12 @@ export const dynamic = 'force-dynamic';
 // key the dev browser can use to switch to that Drive.
 //
 // That is access to other people's Drives, so beyond the session it needs the
-// DEV_PASSCODE env var, sent as X-Dev-Passcode. localStorage.devmode alone is
-// only a UI flag anyone can set. Without DEV_PASSCODE the list is off.
+// NEXT_PUBLIC_DEV_PASSCODE env var, sent as X-Dev-Passcode. localStorage.devmode alone is
+// only a UI flag anyone can set. Without NEXT_PUBLIC_DEV_PASSCODE the list is off.
+const devPasscode = () => (process.env.NEXT_PUBLIC_DEV_PASSCODE || '').trim();
+
 const passcodeOk = (given) => {
-  const want = process.env.DEV_PASSCODE || '4pB3uO9wlci2';
+  const want = devPasscode();
   if (!want || !given) return false;
   const a = crypto.createHash('sha256').update(given).digest();
   const b = crypto.createHash('sha256').update(want).digest();
@@ -32,9 +34,9 @@ export async function GET(req) {
       { status: 503 }
     );
   }
-  if (!process.env.DEV_PASSCODE || "4pB3uO9wlci2") {
+  if (!devPasscode()) {
     return NextResponse.json(
-      { ok: false, code: 'no-passcode', error: 'Set DEV_PASSCODE on the server to list connected Drives.' },
+      { ok: false, code: 'no-passcode', error: 'Set NEXT_PUBLIC_DEV_PASSCODE on the server to list connected Drives.' },
       { status: 403 }
     );
   }

@@ -45,7 +45,7 @@ const when = (ts) => {
  * Dev mode only (localStorage.devmode === 'true').
  *
  * Every Google Drive connected to the app (from MongoDB, behind the server's
- * DEV_PASSCODE), plus the shared Drive, each with a toggle. Exactly one is in
+ * NEXT_PUBLIC_DEV_PASSCODE), plus the shared Drive, each with a toggle. Exactly one is in
  * use at a time: File Share uploads to the one switched on.
  *
  * Without MongoDB or a passcode it falls back to the Drives connected in this
@@ -67,6 +67,7 @@ export default function DrivesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
+  const [config, setConfig] = useState(null); // GET /api/google/dev-config
 
   const logout = useCallback(() => {
     clearAuth();
@@ -169,7 +170,31 @@ export default function DrivesPage() {
     refreshLocal();
     check('');
     for (const a of getDriveAccounts()) check(a.key);
-    loadAll();
+
+    (async () => {
+      let code = readPasscode();
+      try {
+        const res = await fetch('/api/google/dev-config', {
+          headers: { Authorization: `Bearer ${getToken()}` },
+          cache: 'no-store',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.ok) {
+          setConfig(data);
+          if (data.devPasscode) {
+            code = data.devPasscode;
+            try {
+              window.localStorage.setItem(PASSCODE_KEY, code);
+            } catch {
+              // storage disabled
+            }
+          }
+        }
+      } catch {
+        // fall back to a remembered passcode
+      }
+      loadAll(code);
+    })();
   }, [router, refreshLocal, check, loadAll]);
 
   const use = (row) => {
@@ -220,7 +245,7 @@ export default function DrivesPage() {
     if (
       !window.confirm(
         `Disconnect ${label}?\n\nFiles already uploaded stay in that Drive. ` +
-          'The app loses access to it, for every browser that uses it.'
+        'The app loses access to it, for every browser that uses it.'
       )
     ) {
       return;
@@ -317,6 +342,47 @@ export default function DrivesPage() {
           </div>
         </div>
 
+        {config && (
+          <section className="drive-card config-card">
+            <h3 className="config-title">Server configuration</h3>
+            <dl className="config-list">
+              <dt>NEXT_PUBLIC_DEV_PASSCODE</dt>
+              <dd>
+                {config.devPasscode ? (
+                  <>
+                    <code>{config.devPasscode}</code>
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => navigator.clipboard?.writeText(config.devPasscode)}
+                    >
+                      Copy
+                    </button>
+                  </>
+                ) : (
+                  <span className="config-bad">✗ not set — add it in Vercel, then redeploy</span>
+                )}
+              </dd>
+              <dt>MONGODB_URI</dt>
+              <dd>
+                {config.mongo ? (
+                  <span className="config-ok">✓ set</span>
+                ) : (
+                  <span className="config-bad">✗ not set</span>
+                )}
+              </dd>
+              <dt>AUTH_SECRET</dt>
+              <dd>
+                {config.authSecret ? (
+                  <span className="config-ok">✓ set</span>
+                ) : (
+                  <span className="config-bad">✗ not set — Drive connections cannot be saved</span>
+                )}
+              </dd>
+            </dl>
+          </section>
+        )}
+
         {listState === 'passcode' && (
           <form className="drive-card passcode-form" onSubmit={submitPasscode}>
             <label htmlFor="dev-passcode" className="drive-text">
@@ -362,11 +428,11 @@ export default function DrivesPage() {
               const meta = r.shared
                 ? ''
                 : [
-                    r.createdAt && `Connected ${when(r.createdAt)}`,
-                    r.lastUsedAt && `last used ${when(r.lastUsedAt)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
+                  r.createdAt && `Connected ${when(r.createdAt)}`,
+                  r.lastUsedAt && `last used ${when(r.lastUsedAt)}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
               return (
                 <li key={r.key || 'shared'} className={`drives-row${on ? ' on' : ''}`}>
                   <div className="drives-row-top">

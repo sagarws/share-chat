@@ -2067,3 +2067,56 @@ button.card-preview {
   color: #f87171;
   font-size: 13px;
 }
+
+.config-card {
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.config-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #8a93a6;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.config-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  font-size: 13.5px;
+  align-items: center;
+}
+
+.config-list dt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #b9c0d0;
+}
+
+.config-list dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-list code {
+  background: #0f1218;
+  border: 1px solid #2a2f3e;
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: #e6e8ee;
+}
+
+.config-ok {
+  color: #4ade80;
+}
+
+.config-bad {
+  color: #fbbf24;
+}
