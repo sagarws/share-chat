@@ -67,6 +67,11 @@ export async function POST(req) {
     return NextResponse.json({
       ok: true,
       uploadUrl,
+      // OneDrive sessions take the file in Content-Range chunks of this many
+      // bytes; 0 means one PUT of the whole file (Google Drive).
+      chunkSize: ctx.drive.chunkedUpload || 0,
+      // true: PATCH the description/uploader onto the file after uploading.
+      metaAfterUpload: Boolean(ctx.drive.metaAfterUpload),
       file: { name, mime, size, uploader, description },
     });
   } catch (err) {

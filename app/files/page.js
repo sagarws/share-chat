@@ -358,17 +358,52 @@ export default function FilesPage() {
 
       // XHR rather than fetch: it's the only way to get upload progress events.
       // No auth headers: the session URL is itself the upload credential.
-      const xhr = new XMLHttpRequest();
-      xhrRef.current = xhr;
-      xhr.open('PUT', session.uploadUrl);
-      xhr.setRequestHeader('Content-Type', mime);
+      //
+      // Google Drive takes the whole file in one PUT. OneDrive sessions
+      // (chunkSize > 0) take it in Content-Range pieces; only the last answer
+      // carries the created file.
+      const total = file.size;
+      const step = session.chunkSize > 0 ? session.chunkSize : total;
 
-      xhr.upload.onprogress = (e) => {
-        if (!e.lengthComputable) return;
-        setUpload((u) => (u ? { ...u, percent: Math.round((e.loaded / e.total) * 100) } : u));
-      };
+      const sendPart = (start) =>
+        new Promise((resolve, reject) => {
+          const end = Math.min(start + step, total);
+          const xhr = new XMLHttpRequest();
+          xhrRef.current = xhr;
+          xhr.open('PUT', session.uploadUrl);
+          if (session.chunkSize > 0) {
+            xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${total}`);
+          } else {
+            xhr.setRequestHeader('Content-Type', mime);
+          }
+          xhr.upload.onprogress = (e) => {
+            if (!e.lengthComputable || !total) return;
+            const done = start + e.loaded;
+            setUpload((u) => (u ? { ...u, percent: Math.round((done / total) * 100) } : u));
+          };
+          xhr.onload = () => resolve({ xhr, end });
+          xhr.onerror = () => reject(new Error('network'));
+          xhr.onabort = () => reject(new Error('abort'));
+          xhr.send(step >= total ? file : file.slice(start, end));
+        });
 
-      xhr.onload = () => {
+      let xhr;
+      try {
+        let start = 0;
+        for (;;) {
+          const part = await sendPart(start);
+          xhr = part.xhr;
+          // 202 = OneDrive wants the next chunk; anything else is final.
+          if (xhr.status !== 202 || part.end >= total) break;
+          start = part.end;
+        }
+      } catch (err) {
+        finish();
+        if (err?.message === 'abort') return;
+        return setError('Upload failed — the connection to the Drive was lost. Please try again.');
+      }
+
+      {
         finish();
         let created = {};
         try {
@@ -377,6 +412,20 @@ export default function FilesPage() {
           /* fall through to the generic message below */
         }
         if (xhr.status >= 200 && xhr.status < 300 && created.id) {
+          // OneDrive cannot take the description with the upload session, so
+          // write it (and the uploader name) now. Best effort: the file itself
+          // is already uploaded.
+          if (session.metaAfterUpload && (note || who)) {
+            try {
+              await fetch(`/api/files/${encodeURIComponent(created.id)}`, {
+                method: 'PATCH',
+                headers: apiHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ description: note, uploader: who }),
+              });
+            } catch {
+              // the listing will just show no description
+            }
+          }
           // Show it straight away, then refetch: the row built here has no
           // thumbnail or share state, and Drive needs a moment to render a
           // preview for a freshly uploaded image.
@@ -392,16 +441,7 @@ export default function FilesPage() {
           const msg = created?.error?.message;
           setError(msg ? `Upload failed: ${msg}` : `Upload failed (${xhr.status}).`);
         }
-      };
-
-      xhr.onerror = () => {
-        finish();
-        setError('Upload failed — the connection to Google Drive was lost. Please try again.');
-      };
-
-      xhr.onabort = finish;
-
-      xhr.send(file);
+      }
     })();
   };
 
@@ -744,7 +784,7 @@ export default function FilesPage() {
           <Link
             href="/drive"
             className={`drive-chip${ownDrive ? ' own' : ''}`}
-            title={ownDrive ? 'Uploading to your Google Drive' : 'Uploading to the shared Drive'}
+            title={ownDrive ? 'Uploading to your own Drive' : 'Uploading to the shared Drive'}
           >
             {ownDrive ? 'My Drive' : 'Shared Drive'}
           </Link>

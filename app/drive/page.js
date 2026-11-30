@@ -15,7 +15,10 @@ import {
 } from '../auth';
 
 /**
- * Connect your own Google Drive.
+ * Connect your own Google Drive or Microsoft OneDrive.
+ *
+ * OneDrive works the same way through /api/microsoft/connect and
+ * /oauth2callback/microsoft.
  *
  * "Connect" is a plain navigation to /api/google/connect, which sends the user
  * to Google's consent screen. After they click Allow, /oauth2callback stores
@@ -73,23 +76,26 @@ export default function DrivePage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('error')) setError(params.get('error'));
     if (params.get('connected') && getDriveAccount()) {
-      setNotice('Google Drive connected. Your uploads now go to your own Drive.');
+      setNotice('Drive connected. Your uploads now go to your own storage.');
     }
     if (params.toString()) window.history.replaceState({}, '', '/drive');
 
     load();
   }, [router, load]);
 
-  const connect = () => {
+  const connect = (provider = 'google') => {
     if (!isAuthValid()) return logout();
-    setBusy(true);
-    window.location.href = `/api/google/connect?token=${encodeURIComponent(getToken())}`;
+    setBusy(provider);
+    const base = provider === 'onedrive' ? '/api/microsoft/connect' : '/api/google/connect';
+    window.location.href = `${base}?token=${encodeURIComponent(getToken())}`;
   };
+
+  const providerName = info?.account?.provider === 'onedrive' ? 'OneDrive' : 'Google Drive';
 
   const disconnect = async () => {
     if (
       !window.confirm(
-        'Disconnect your Google Drive?\n\nFiles you already uploaded stay in your Drive. ' +
+        `Disconnect your ${providerName}?\n\nFiles you already uploaded stay there. ` +
           (isDevMode()
             ? 'New uploads will go to the shared Drive.'
             : 'You will need to connect a Drive again to use File Share.')
@@ -107,7 +113,7 @@ export default function DrivePage() {
       // 409 means it was already gone on the server — the result is the same.
       if (!res.ok && res.status !== 409) throw new Error(data.error || 'Could not disconnect.');
       clearDriveAccount();
-      setNotice('Google Drive disconnected.');
+      setNotice(`${providerName} disconnected.`);
       await load();
     } catch (err) {
       setError(err?.message || 'Could not disconnect.');
@@ -119,9 +125,10 @@ export default function DrivePage() {
   if (!ready) return null;
 
   const account = info?.account;
+  const isOneDrive = account?.provider === 'onedrive';
 
   return (
-    <Shell title="Google Drive">
+    <Shell title="Drive">
       <div className="drive-page">
         {error && <div className="files-notice">{error}</div>}
         {notice && <div className="drive-success">{notice}</div>}
@@ -144,9 +151,18 @@ export default function DrivePage() {
                 <div className="drive-name">{account.name}</div>
                 <div className="muted">{account.email}</div>
               </div>
-              <span className="drive-status">Connected</span>
+              <span className="drive-status">{isOneDrive ? 'OneDrive' : 'Google Drive'}</span>
             </div>
 
+            {isOneDrive ? (
+              <p className="drive-text">
+                Your uploads are saved in <strong>Apps › Share Chat</strong> in your own
+                OneDrive.{' '}
+                <a href="https://onedrive.live.com/" target="_blank" rel="noreferrer">
+                  Open OneDrive ↗
+                </a>
+              </p>
+            ) : (
             <p className="drive-text">
               Your uploads are saved in the <strong>Share Chat</strong> folder of your own
               Google Drive.
@@ -163,39 +179,60 @@ export default function DrivePage() {
                 </>
               )}
             </p>
+            )}
 
             <div className="drive-actions">
               <Link href="/files" className="button-link">
                 Go to File Share
               </Link>
-              <button type="button" className="ghost" onClick={disconnect} disabled={busy}>
+              <button type="button" className="ghost" onClick={disconnect} disabled={Boolean(busy)}>
                 Disconnect
               </button>
             </div>
           </section>
         ) : (
           <section className="drive-card">
-            <h2 className="drive-heading">Use your own Google Drive</h2>
+            <h2 className="drive-heading">Use your own Google Drive or OneDrive</h2>
             <p className="drive-text">
-              Connect your Google account and the files you upload will be saved in your own
-              Google Drive, in a folder called <strong>Share Chat</strong>. Google will ask
-              you to allow access. This takes one click.
+              Connect your Google or Microsoft account and the files you upload will be saved
+              in your own storage, in a folder called <strong>Share Chat</strong>. You will be
+              asked to allow access. This takes one click.
             </p>
             <ul className="drive-points">
-              <li>The app can only see files it uploads, not the rest of your Drive.</li>
+              <li>The app can only see files it uploads, not the rest of your storage.</li>
               <li>Your files stay yours, even if you disconnect later.</li>
               <li>You can remove access at any time, here or in your Google account.</li>
             </ul>
 
-            {info.canConnect ? (
-              <button type="button" className="google-btn" onClick={connect} disabled={busy}>
-                <GoogleMark />
-                {busy ? 'Opening Google…' : 'Connect Google Drive'}
-              </button>
+            {info.canConnect || info.canConnectMicrosoft ? (
+              <div className="drive-connect-buttons">
+                {info.canConnect && (
+                  <button
+                    type="button"
+                    className="google-btn"
+                    onClick={() => connect('google')}
+                    disabled={Boolean(busy)}
+                  >
+                    <GoogleMark />
+                    {busy === 'google' ? 'Opening Google…' : 'Connect Google Drive'}
+                  </button>
+                )}
+                {info.canConnectMicrosoft && (
+                  <button
+                    type="button"
+                    className="google-btn"
+                    onClick={() => connect('onedrive')}
+                    disabled={Boolean(busy)}
+                  >
+                    <MicrosoftMark />
+                    {busy === 'onedrive' ? 'Opening Microsoft…' : 'Connect OneDrive'}
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="files-notice">
-                Google sign-in is not set up on this server yet. Set GOOGLE_CLIENT_ID and
-                GOOGLE_CLIENT_SECRET.
+                Sign-in is not set up on this server yet. Set GOOGLE_CLIENT_ID and
+                GOOGLE_CLIENT_SECRET, or MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET.
               </div>
             )}
 
@@ -210,13 +247,24 @@ export default function DrivePage() {
             <p className="dialog-note">
               {dev && info.sharedConfigured
                 ? 'Dev mode: until you connect, uploads go to the shared Drive.'
-                : 'Connect a Google Drive to use File Share.'}{' '}
+                : 'Connect a Google Drive or OneDrive to use File Share.'}{' '}
               See our <Link href="/privacy">privacy policy</Link>.
             </p>
           </section>
         )}
       </div>
     </Shell>
+  );
+}
+
+function MicrosoftMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 23 23" aria-hidden="true">
+      <path fill="#F25022" d="M1 1h10v10H1z" />
+      <path fill="#7FBA00" d="M12 1h10v10H12z" />
+      <path fill="#00A4EF" d="M1 12h10v10H1z" />
+      <path fill="#FFB900" d="M12 12h10v10H12z" />
+    </svg>
   );
 }
 

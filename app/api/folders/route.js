@@ -40,7 +40,8 @@ export async function POST(req) {
   // Accept a pasted Drive URL as well as a bare id.
   const match = id.match(/\/folders\/([A-Za-z0-9_-]+)/);
   const folderId = match ? match[1] : id;
-  if (!/^[A-Za-z0-9_-]{10,}$/.test(folderId)) {
+  // OneDrive item ids may contain "!" (e.g. "D4648F06C91D9D3D!123").
+  if (!/^[A-Za-z0-9_!-]{10,}$/.test(folderId)) {
     return NextResponse.json(
       { ok: false, error: 'That does not look like a Drive folder id.' },
       { status: 400 }

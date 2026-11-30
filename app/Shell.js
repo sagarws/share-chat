@@ -12,7 +12,7 @@ const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT || '';
 const NAV = [
   { href: '/files', label: 'File Share', icon: '📁' },
   { href: '/chat', label: 'Chat', icon: '💬' },
-  { href: '/drive', label: 'Google Drive', icon: '☁️' },
+  { href: '/drive', label: 'Drive', icon: '☁️' },
   // Only when localStorage.devmode is 'true'.
   { href: '/drives', label: 'Drives', icon: '🗂️', dev: true },
 ];

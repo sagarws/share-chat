@@ -63,6 +63,7 @@ export async function GET(req) {
     entry = {
       key,
       id: account.id,
+      provider: 'google',
       email: account.email,
       name: account.name,
       picture: account.picture,
@@ -86,7 +87,9 @@ try {
   var list = [];
   try { list = JSON.parse(localStorage.getItem('drive-accounts') || '[]'); } catch (x) {}
   if (!Array.isArray(list)) list = [];
-  list = list.filter(function (a) { return a && a.key && a.email !== e.email; });
+  list = list.filter(function (a) {
+    return a && a.key && !(a.email === e.email && (a.provider || 'google') === 'google');
+  });
   list.unshift(e);
   localStorage.setItem('drive-accounts', JSON.stringify(list));
   localStorage.setItem('drive-account', e.key);

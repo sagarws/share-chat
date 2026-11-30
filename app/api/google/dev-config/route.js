@@ -25,6 +25,7 @@ export async function GET(req) {
     ok: true,
     mongo: isMongoConfigured(),
     authSecret: Boolean(env('AUTH_SECRET')),
+    microsoft: Boolean(env('MICROSOFT_CLIENT_ID') && env('MICROSOFT_CLIENT_SECRET')),
     devPasscode: env('NEXT_PUBLIC_DEV_PASSCODE'),
   });
 }

@@ -1,7 +1,18 @@
 import { NextResponse } from 'next/server';
 import { verifyToken } from '../db';
-import { accountFromKey } from '../accounts';
+import { accountFromKey, updateRefreshToken } from '../accounts';
 import { isConfigured, createClient, sharedClient } from '../drive';
+import { createClient as createOneDriveClient } from '../onedrive';
+
+/** The Drive or OneDrive client for a connected account. */
+export const clientFor = (account) =>
+  account.provider === 'onedrive'
+    ? createOneDriveClient(account.refreshToken, {
+        cacheKey: account.id,
+        // Microsoft rotates refresh tokens; keep the newest one.
+        onRefreshToken: (token) => updateRefreshToken(account.id, token),
+      })
+    : createClient(account.refreshToken);
 
 // Server-only helper shared by every Drive-backed route: checks the session and
 // picks whose Google Drive the request works on.
@@ -65,7 +76,7 @@ export async function resolveDrive(req, { query = false } = {}) {
     return {
       accountId: account.id,
       account,
-      drive: createClient(account.refreshToken),
+      drive: clientFor(account),
       configured: true,
     };
   }
@@ -109,5 +120,11 @@ export function appOrigin(req) {
   return `${proto}://${host}`;
 }
 
+/** Redirect URI for Microsoft sign-in: <origin>/oauth2callback/microsoft. */
+export function microsoftRedirectUri(req) {
+  return `${appOrigin(req)}/oauth2callback/microsoft`;
+}
+
 /** Cookie that ties the OAuth round trip to the browser that started it. */
 export const STATE_COOKIE = 'gdrive_oauth_nonce';
+export const MS_STATE_COOKIE = 'onedrive_oauth_nonce';

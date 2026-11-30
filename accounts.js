@@ -6,8 +6,11 @@ const db = require('./db');
 //
 //   database   MONGODB_DB (default "share-chat")
 //   collection drive_accounts
-//   document   { _id, sub, email, name, picture, refreshTokenEnc,
+//   document   { _id, sub, provider, email, name, picture, refreshTokenEnc,
 //                rootFolderId, createdAt, updatedAt, lastUsedAt }
+//
+// provider is 'google' or 'onedrive' (missing on older documents = google).
+// OneDrive subs are stored as "ms:<id>" so they can never collide with Google's.
 //
 // MongoDB is the durable store this app otherwise lacks: on Vercel every
 // serverless instance has its own throwaway SQLite, and Render wipes it on
@@ -108,6 +111,7 @@ const toAccount = (doc) =>
   doc && {
     id: doc._id,
     sub: doc.sub,
+    provider: doc.provider || 'google',
     email: doc.email || '',
     name: doc.name || '',
     picture: doc.picture || '',
@@ -117,13 +121,14 @@ const toAccount = (doc) =>
   };
 
 /** Create or update the account for a Google user (keyed on `sub`). */
-const upsertAccount = async ({ sub, email, name, picture, refreshToken, rootFolderId }) => {
+const upsertAccount = async ({ sub, provider, email, name, picture, refreshToken, rootFolderId }) => {
   const coll = await collection();
   const now = new Date();
   const doc = await coll.findOneAndUpdate(
     { sub },
     {
       $set: {
+        provider: provider || 'google',
         email: email || '',
         name: name || '',
         picture: picture || '',
@@ -148,7 +153,7 @@ const upsertAccount = async ({ sub, email, name, picture, refreshToken, rootFold
  */
 const connectAccount = async (profile) => {
   if (!isMongoConfigured()) {
-    const account = db.saveAccount(profile);
+    const account = { ...db.saveAccount(profile), provider: profile.provider || 'google' };
     return { account, key: db.signAccountKey({ ...account, refreshToken: profile.refreshToken }) };
   }
   const account = await upsertAccount(profile);
@@ -237,6 +242,21 @@ const removeAccount = async (account) => {
   }
 };
 
+/**
+ * Store a rotated refresh token. Microsoft hands out a new one on every
+ * refresh; without saving it the connection eventually stops working.
+ * Accounts on self-contained v2 keys (no MongoDB) cannot be updated and keep
+ * the token they were issued.
+ */
+const updateRefreshToken = async (id, refreshToken) => {
+  if (!isMongoConfigured() || !id || !refreshToken) return;
+  const coll = await collection();
+  await coll.updateOne(
+    { _id: id },
+    { $set: { refreshTokenEnc: encrypt(refreshToken), updatedAt: new Date() } }
+  );
+};
+
 /** Everyone who connected a Drive, newest first — no tokens. */
 const listAccounts = async () => {
   const coll = await collection();
@@ -246,6 +266,7 @@ const listAccounts = async () => {
     .toArray();
   return docs.map((d) => ({
     id: d._id,
+    provider: d.provider || 'google',
     email: d.email || '',
     name: d.name || '',
     picture: d.picture || '',
@@ -273,4 +294,5 @@ module.exports = {
   removeAccount,
   listAccounts,
   syncKeys,
+  updateRefreshToken,
 };

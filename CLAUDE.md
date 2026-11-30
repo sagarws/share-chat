@@ -78,6 +78,19 @@ curl -s -X POST localhost:3100/api/login -H 'Content-Type: application/json' -d 
 - Connected accounts live in SQLite, so a Render redeploy wipes them. Users
   then get a 409 `reconnect` and are sent back to `/drive`.
 
+## OneDrive (/drive page)
+
+- `onedrive.js` is the Microsoft Graph twin of `drive.js` (same client API);
+  `clientFor()` in `app/serverDrive.js` picks it when `account.provider ===
+  'onedrive'`. Connect: `/api/microsoft/connect` → `/oauth2callback/microsoft`.
+- Env: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT=common`.
+  The Azure app must allow personal Microsoft accounts, and every origin needs
+  `<origin>/oauth2callback/microsoft` as a Web redirect URI.
+- Microsoft **rotates refresh tokens** — each refresh's new token is saved to
+  MongoDB via `updateRefreshToken`. Browser uploads go in 10 MiB
+  `Content-Range` chunks (`chunkSize` from `/api/files/session`).
+- Scope is `Files.ReadWrite.AppFolder`: files live in `Apps/Share Chat`.
+
 ## Deployment (Render, free plan)
 
 - `data/app.db` is **wiped on every redeploy** — there is no persistent disk.

@@ -56,9 +56,12 @@ export async function PATCH(req, { params }) {
   }
   const description =
     typeof body?.description === 'string' ? body.description.trim().slice(0, 500) : '';
+  // Only OneDrive uses this: the uploader name it could not set at upload time.
+  // A file that already has an uploader keeps it.
+  const uploader = typeof body?.uploader === 'string' ? body.uploader.trim().slice(0, 30) : '';
 
   try {
-    const saved = await ctx.drive.updateDescription(params.id, description);
+    const saved = await ctx.drive.updateDescription(params.id, description, uploader);
     if (saved === null) {
       return NextResponse.json({ ok: false, error: 'File not found.' }, { status: 404 });
     }

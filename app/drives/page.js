@@ -101,8 +101,8 @@ export default function DrivesPage() {
           return;
         }
         if (data.ok && data.account) {
-          const { id, email, name, picture, folderId } = data.account;
-          updateDriveAccount(key, { id, email, name, picture, folderId });
+          const { id, provider, email, name, picture, folderId } = data.account;
+          updateDriveAccount(key, { id, provider, email, name, picture, folderId });
           if (key === getDriveAccount()) setActiveId(id || '');
           refreshLocal();
         }
@@ -209,6 +209,7 @@ export default function DrivesPage() {
       addDriveAccount({
         key: row.key,
         id: row.id,
+        provider: row.provider || 'google',
         email: row.email,
         name: row.name,
         picture: row.picture,
@@ -233,11 +234,11 @@ export default function DrivesPage() {
     loadAll(code);
   };
 
-  const connect = () => {
+  const connect = (provider = 'google') => {
     if (!isAuthValid()) return logout();
-    setBusy('connect');
-    window.location.href =
-      `/api/google/connect?token=${encodeURIComponent(getToken())}&return=%2Fdrives`;
+    setBusy(provider === 'onedrive' ? 'connect-ms' : 'connect');
+    const base = provider === 'onedrive' ? '/api/microsoft/connect' : '/api/google/connect';
+    window.location.href = `${base}?token=${encodeURIComponent(getToken())}&return=%2Fdrives`;
   };
 
   const remove = async (row) => {
@@ -317,10 +318,10 @@ export default function DrivesPage() {
 
         <div className="drives-head">
           <div>
-            <h2 className="drive-heading">Google Drives</h2>
+            <h2 className="drive-heading">Drives</h2>
             <p className="muted drives-sub">
               {all
-                ? 'Everyone who connected a Google Drive to this app. '
+                ? 'Everyone who connected a Google Drive or OneDrive to this app. '
                 : 'Drives connected in this browser. '}
               One is used at a time — File Share uploads to the one switched on.
             </p>
@@ -333,10 +334,20 @@ export default function DrivesPage() {
               <button
                 type="button"
                 className="ghost"
-                onClick={connect}
+                onClick={() => connect('google')}
                 disabled={busy === 'connect'}
               >
-                {busy === 'connect' ? 'Opening Google…' : '+ Connect a Drive'}
+                {busy === 'connect' ? 'Opening Google…' : '+ Google Drive'}
+              </button>
+            )}
+            {config?.microsoft && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => connect('onedrive')}
+                disabled={busy === 'connect-ms'}
+              >
+                {busy === 'connect-ms' ? 'Opening Microsoft…' : '+ OneDrive'}
               </button>
             )}
           </div>
@@ -423,7 +434,10 @@ export default function DrivesPage() {
             {rows.map((r) => {
               const on = isOn(r);
               const expired = status[r.key] === 'expired';
-              const title = r.shared ? 'Shared Drive' : r.name || r.email || 'Google Drive';
+              const isOneDrive = r.provider === 'onedrive';
+              const title = r.shared
+                ? 'Shared Drive'
+                : r.name || r.email || (isOneDrive ? 'OneDrive' : 'Google Drive');
               const sub = r.shared ? 'The Drive everyone shares (server account)' : r.email || '';
               const meta = r.shared
                 ? ''
@@ -455,6 +469,9 @@ export default function DrivesPage() {
                     <div className="drives-who">
                       <div className="drive-name">
                         {title}
+                        {!r.shared && (
+                          <span className="drive-status">{isOneDrive ? 'OneDrive' : 'Google'}</span>
+                        )}
                         {on && <span className="drive-status">In use</span>}
                         {expired && <span className="drive-status bad">Expired</span>}
                       </div>
@@ -483,7 +500,12 @@ export default function DrivesPage() {
                   {!expired && <StorageBar account={r.key} compact />}
 
                   <div className="drives-row-foot">
-                    {!r.shared && r.folderId && (
+                    {!r.shared && isOneDrive && (
+                      <a href="https://onedrive.live.com/" target="_blank" rel="noreferrer">
+                        Open OneDrive ↗
+                      </a>
+                    )}
+                    {!r.shared && !isOneDrive && r.folderId && (
                       <a
                         href={`https://drive.google.com/drive/folders/${r.folderId}`}
                         target="_blank"
@@ -492,8 +514,12 @@ export default function DrivesPage() {
                         Open in Google Drive ↗
                       </a>
                     )}
-                    {expired && canConnect && (
-                      <button type="button" className="linkish" onClick={connect}>
+                    {expired && (isOneDrive ? config?.microsoft : canConnect) && (
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => connect(isOneDrive ? 'onedrive' : 'google')}
+                      >
                         Reconnect
                       </button>
                     )}

@@ -363,6 +363,7 @@ const signAccountKey = (account) => {
   const payload = {
     id: account.id,
     sub: account.sub,
+    pv: account.provider || 'google',
     email: account.email || '',
     name: account.name || '',
     picture: account.picture || '',
@@ -393,6 +394,7 @@ const decodeAccountKey = (key) => {
     return {
       id: p.id,
       sub: p.sub,
+      provider: p.pv || 'google',
       email: p.email,
       name: p.name,
       picture: p.picture,
